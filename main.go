@@ -139,7 +139,7 @@ func main() {
 		switch auto.next(shown, svc.autoHide()) {
 		case +1:
 			if !win.IsVisible() {
-				win.Show() // a background app can't take the foreground: no focus theft
+				showNoActivate(win) // it pops up on its own: the keys stay where they were
 			}
 		case -1:
 			if win.IsVisible() {
