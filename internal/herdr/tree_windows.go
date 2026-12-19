@@ -20,6 +20,7 @@ var (
 const (
 	jobObjectExtendedLimitInformation = 9
 	jobObjectLimitKillOnJobClose      = 0x2000
+	jobObjectLimitSilentBreakawayOK   = 0x1000
 	processSetQuota                   = 0x0100
 	processTerminate                  = 0x0001
 )
@@ -45,24 +46,24 @@ type jobExtendedLimit struct {
 	PeakJobMemoryUsed     uintptr
 }
 
-// tree is a program and whatever it starts. A scoop shim (hc.exe) runs the real
-// exe as a child: killing only the shim leaves that child holding our pipes, so
-// the program goes in a job object and the whole job is killed.
+// tree is a program in a job object, so that it dies with us even when we crash.
+// Its children stay out of the job: `hc` starts the core when none runs, and the
+// core (with every terminal in it) must outlive both the command and us. A scoop
+// shim would leave its real exe behind that way, hence resolveShim.
 type tree struct {
 	cmd *exec.Cmd
 	mu  sync.Mutex
 	job syscall.Handle // 0 when no job could be made: kill falls back to the process
 }
 
-// newTree makes cmd's context cancel (and timeout) kill the whole tree.
+// newTree makes cmd's context cancel (and timeout) kill the program.
 func newTree(cmd *exec.Cmd) *tree {
 	t := &tree{cmd: cmd}
 	cmd.Cancel = t.kill
 	return t
 }
 
-// start starts the program in a job that dies with it, and with us (kill-on-close).
-// The shim takes a while to start its child, so in practice it joins the job first.
+// start starts the program in a job that dies with us (kill-on-close).
 func (t *tree) start() error {
 	if err := t.cmd.Start(); err != nil {
 		return err
@@ -80,7 +81,7 @@ func newJob(pid int) syscall.Handle {
 		return 0
 	}
 	job := syscall.Handle(h)
-	info := jobExtendedLimit{Basic: jobBasicLimit{LimitFlags: jobObjectLimitKillOnJobClose}}
+	info := jobExtendedLimit{Basic: jobBasicLimit{LimitFlags: jobObjectLimitKillOnJobClose | jobObjectLimitSilentBreakawayOK}}
 	r, _, _ := procSetInformationJobObject.Call(uintptr(job), jobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
 	if r == 0 {
@@ -100,7 +101,7 @@ func newJob(pid int) syscall.Handle {
 	return job
 }
 
-// kill ends the program and everything it started.
+// kill ends the program, not what it started.
 func (t *tree) kill() error {
 	t.mu.Lock()
 	if t.job != 0 {

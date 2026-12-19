@@ -44,13 +44,13 @@ func (c *Client) run(ctx context.Context, name string, args ...string) ([]byte, 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, resolveShim(name), args...)
 	hideWindow(cmd)
 	cmd.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	t := newTree(cmd) // a timeout kills a shim's child too
+	t := newTree(cmd)
 	err := t.start()
 	if err == nil {
 		err = cmd.Wait()

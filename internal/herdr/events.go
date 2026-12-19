@@ -92,7 +92,7 @@ func (c *Client) Events(ctx context.Context, fn func(Event)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, c.core(), "events", "--json")
+	cmd := exec.CommandContext(ctx, resolveShim(c.core()), "events", "--json")
 	hideWindow(cmd)
 	cmd.WaitDelay = waitDelay
 	out, err := cmd.StdoutPipe()
@@ -106,6 +106,8 @@ func (c *Client) Events(ctx context.Context, fn func(Event)) error {
 		return err
 	}
 	defer t.close()
+	// A child that inherited the pipe (a core it started) mustn't keep us reading.
+	defer context.AfterFunc(ctx, func() { out.Close() })()
 
 	idle := time.AfterFunc(eventIdle, cancel)
 	defer idle.Stop()
